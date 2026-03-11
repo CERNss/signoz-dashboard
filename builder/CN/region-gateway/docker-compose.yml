@@ -1,0 +1,36 @@
+version: "3.9"
+
+services:
+  cn-region-gateway:
+    image: otel/opentelemetry-collector-contrib:0.111.0
+    container_name: cn-region-gateway
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      REGION: ${REGION}
+      ENVIRONMENT: ${ENVIRONMENT}
+      CLUSTER_NAME: ${CLUSTER_NAME}
+      TENANT: ${TENANT}
+      TEAM: ${TEAM}
+      LOCAL_SIGNOZ_OTLP_ENDPOINT: ${LOCAL_SIGNOZ_OTLP_ENDPOINT}
+      GLOBAL_GATEWAY_OTLP_ENDPOINT: ${GLOBAL_GATEWAY_OTLP_ENDPOINT}
+      OTLP_GRPC_PORT: ${REGION_GATEWAY_OTLP_GRPC_PORT}
+      OTLP_HTTP_PORT: ${REGION_GATEWAY_OTLP_HTTP_PORT}
+      TRACE_SAMPLING_PERCENT: ${TRACE_SAMPLING_PERCENT}
+      SLOW_TRACE_THRESHOLD_MS: ${SLOW_TRACE_THRESHOLD_MS}
+      LOG_WHITELIST_SERVICE_REGEX: ${LOG_WHITELIST_SERVICE_REGEX}
+      DATA_CLASSIFICATION_DEFAULT: ${DATA_CLASSIFICATION_DEFAULT}
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+    ports:
+      - "${REGION_GATEWAY_OTLP_GRPC_PORT}:${REGION_GATEWAY_OTLP_GRPC_PORT}"
+      - "${REGION_GATEWAY_OTLP_HTTP_PORT}:${REGION_GATEWAY_OTLP_HTTP_PORT}"
+    networks:
+      - cn_region_gateway_net
+
+networks:
+  cn_region_gateway_net:
+    name: cn_region_gateway_net
+    driver: bridge

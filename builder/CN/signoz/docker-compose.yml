@@ -1,0 +1,92 @@
+version: "3.9"
+
+services:
+  cn-signoz-zookeeper:
+    image: signoz/zookeeper:3.7.1
+    container_name: cn-signoz-zookeeper
+    restart: unless-stopped
+    environment:
+      ZOO_ENABLE_AUTH: "no"
+      ZOO_PORT_NUMBER: "2181"
+    volumes:
+      - cn_signoz_zookeeper_data:/bitnami/zookeeper
+    ports:
+      - "12181:2181"
+    networks:
+      - cn_signoz_net
+
+  cn-signoz-clickhouse:
+    image: clickhouse/clickhouse-server:25.5.6
+    container_name: cn-signoz-clickhouse
+    restart: unless-stopped
+    depends_on:
+      - cn-signoz-zookeeper
+    environment:
+      CLICKHOUSE_SKIP_USER_SETUP: "1"
+    volumes:
+      - cn_signoz_clickhouse_data:/var/lib/clickhouse
+    ports:
+      - "18123:8123"
+      - "19000:9000"
+    networks:
+      - cn_signoz_net
+
+  cn-signoz:
+    image: signoz/signoz:v0.115.0
+    container_name: cn-signoz
+    restart: unless-stopped
+    depends_on:
+      - cn-signoz-clickhouse
+    env_file:
+      - ../.env
+    environment:
+      SIGNOZ_TELEMETRYSTORE_CLICKHOUSE_DSN: tcp://cn-signoz-clickhouse:9000
+      SIGNOZ_SQLSTORE_SQLITE_PATH: /var/lib/signoz/signoz.db
+      SIGNOZ_TOKENIZER_JWT_SECRET: cn-poc-secret
+      REGION: ${REGION}
+      ENVIRONMENT: ${ENVIRONMENT}
+    volumes:
+      - cn_signoz_app_data:/var/lib/signoz
+    ports:
+      - "${SIGNOZ_UI_PORT}:8080"
+    networks:
+      - cn_signoz_net
+
+  cn-signoz-otel-collector:
+    image: signoz/signoz-otel-collector:v0.144.2
+    container_name: cn-signoz-otel-collector
+    restart: unless-stopped
+    depends_on:
+      - cn-signoz-clickhouse
+      - cn-signoz
+    env_file:
+      - ../.env
+    environment:
+      SIGNOZ_OTEL_COLLECTOR_CLICKHOUSE_DSN: tcp://cn-signoz-clickhouse:9000
+      REGION: ${REGION}
+      ENVIRONMENT: ${ENVIRONMENT}
+      CLUSTER_NAME: ${CLUSTER_NAME}
+      TENANT: ${TENANT}
+      TEAM: ${TEAM}
+    volumes:
+      - cn_signoz_otel_data:/var/lib/otelcol
+    ports:
+      - "${SIGNOZ_OTLP_GRPC_PORT}:4317"
+      - "${SIGNOZ_OTLP_HTTP_PORT}:4318"
+    networks:
+      - cn_signoz_net
+
+networks:
+  cn_signoz_net:
+    name: cn_signoz_net
+    driver: bridge
+
+volumes:
+  cn_signoz_zookeeper_data:
+    name: cn_signoz_zookeeper_data
+  cn_signoz_clickhouse_data:
+    name: cn_signoz_clickhouse_data
+  cn_signoz_app_data:
+    name: cn_signoz_app_data
+  cn_signoz_otel_data:
+    name: cn_signoz_otel_data

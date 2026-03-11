@@ -1,0 +1,72 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:${OTLP_GRPC_PORT}
+      http:
+        endpoint: 0.0.0.0:${OTLP_HTTP_PORT}
+
+  filelog:
+    include:
+      - /var/log/*.log
+    start_at: end
+
+  hostmetrics:
+    collection_interval: 30s
+    scrapers:
+      cpu: {}
+      memory: {}
+      filesystem: {}
+      network: {}
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 512
+    spike_limit_mib: 128
+
+  resource/light_enrich:
+    attributes:
+      - key: deployment.environment
+        action: upsert
+        value: ${ENVIRONMENT}
+      - key: region
+        action: upsert
+        value: ${REGION}
+      - key: cluster
+        action: upsert
+        value: ${CLUSTER_NAME}
+      - key: tenant
+        action: upsert
+        value: ${TENANT}
+      - key: team
+        action: upsert
+        value: ${TEAM}
+      - key: ingest.layer
+        action: upsert
+        value: node-collector
+
+  batch:
+    timeout: 5s
+    send_batch_size: 1024
+
+exporters:
+  otlp/region_gateway:
+    endpoint: ${REGION_GATEWAY_OTLP_ENDPOINT}
+    tls:
+      insecure: true
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/light_enrich, batch]
+      exporters: [otlp/region_gateway]
+    metrics:
+      receivers: [otlp, hostmetrics]
+      processors: [memory_limiter, resource/light_enrich, batch]
+      exporters: [otlp/region_gateway]
+    logs:
+      receivers: [otlp, filelog]
+      processors: [memory_limiter, resource/light_enrich, batch]
+      exporters: [otlp/region_gateway]

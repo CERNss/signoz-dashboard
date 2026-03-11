@@ -1,0 +1,75 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:${OTLP_GRPC_PORT}
+      http:
+        endpoint: 0.0.0.0:${OTLP_HTTP_PORT}
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 1024
+    spike_limit_mib: 256
+
+  resource/final_standardization:
+    attributes:
+      - key: deployment.environment
+        action: insert
+        value: ${ENVIRONMENT}
+      - key: tenant
+        action: insert
+        value: ${TENANT}
+      - key: team
+        action: insert
+        value: ${TEAM}
+      - key: data.classification
+        action: insert
+        value: ${DATA_CLASSIFICATION_DEFAULT}
+      - key: global.view
+        action: upsert
+        value: aggregated
+
+  filter/enforce_region_gateway_source:
+    error_mode: ignore
+    traces:
+      span:
+        - 'resource.attributes["ingest.layer"] != "region-gateway"'
+    metrics:
+      datapoint:
+        - 'resource.attributes["ingest.layer"] != "region-gateway"'
+    logs:
+      log_record:
+        - 'resource.attributes["ingest.layer"] != "region-gateway"'
+
+  filter/global_log_whitelist:
+    error_mode: ignore
+    logs:
+      log_record:
+        - 'log.attributes["log.allow_global"] != true'
+        - 'resource.attributes["data.classification"] == "restricted"'
+
+  batch:
+    timeout: 5s
+    send_batch_size: 2048
+
+exporters:
+  otlp/global_signoz:
+    endpoint: ${LOCAL_SIGNOZ_OTLP_ENDPOINT}
+    tls:
+      insecure: true
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/final_standardization, filter/enforce_region_gateway_source, batch]
+      exporters: [otlp/global_signoz]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/final_standardization, filter/enforce_region_gateway_source, batch]
+      exporters: [otlp/global_signoz]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/final_standardization, filter/enforce_region_gateway_source, filter/global_log_whitelist, batch]
+      exporters: [otlp/global_signoz]

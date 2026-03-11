@@ -1,0 +1,32 @@
+version: "3.9"
+
+services:
+  os-node-collector:
+    image: otel/opentelemetry-collector-contrib:0.111.0
+    container_name: os-node-collector
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      REGION: ${REGION}
+      ENVIRONMENT: ${ENVIRONMENT}
+      CLUSTER_NAME: ${CLUSTER_NAME}
+      TENANT: ${TENANT}
+      TEAM: ${TEAM}
+      REGION_GATEWAY_OTLP_ENDPOINT: ${REGION_GATEWAY_OTLP_ENDPOINT}
+      OTLP_GRPC_PORT: ${OTLP_GRPC_PORT}
+      OTLP_HTTP_PORT: ${OTLP_HTTP_PORT}
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+      - /var/log:/var/log:ro
+    ports:
+      - "${OTLP_GRPC_PORT}:${OTLP_GRPC_PORT}"
+      - "${OTLP_HTTP_PORT}:${OTLP_HTTP_PORT}"
+    networks:
+      - os_node_net
+
+networks:
+  os_node_net:
+    name: os_node_net
+    driver: bridge

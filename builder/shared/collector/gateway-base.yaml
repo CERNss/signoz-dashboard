@@ -1,0 +1,111 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:${OTLP_GRPC_PORT}
+      http:
+        endpoint: 0.0.0.0:${OTLP_HTTP_PORT}
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 1024
+    spike_limit_mib: 256
+
+  resource/normalize:
+    attributes:
+      - key: deployment.environment
+        action: upsert
+        value: ${ENVIRONMENT}
+      - key: region
+        action: upsert
+        value: ${REGION}
+      - key: cluster
+        action: upsert
+        value: ${CLUSTER_NAME}
+      - key: tenant
+        action: upsert
+        value: ${TENANT}
+      - key: team
+        action: upsert
+        value: ${TEAM}
+      - key: data.classification
+        action: upsert
+        value: ${DATA_CLASSIFICATION_DEFAULT}
+      - key: service.namespace
+        action: upsert
+        value: poc-services
+      - key: service.version
+        action: upsert
+        value: 0.1.0
+      - key: ingest.layer
+        action: upsert
+        value: region-gateway
+
+  transform/log_governance:
+    error_mode: ignore
+    log_statements:
+      - context: log
+        statements:
+          - set(log.attributes["authorization"], "[REDACTED]") where log.attributes["authorization"] != nil
+          - set(log.attributes["cookie"], "[REDACTED]") where log.attributes["cookie"] != nil
+          - set(log.attributes["password"], "[REDACTED]") where log.attributes["password"] != nil
+          - delete_key(log.attributes, "request.body")
+          - delete_key(log.attributes, "response.body")
+          - delete_key(log.attributes, "db.statement")
+          - set(log.attributes["log.allow_global"], true) where log.severity_number >= SEVERITY_NUMBER_WARN
+          - set(log.attributes["log.allow_global"], true) where IsMatch(log.attributes["service.name"], "${LOG_WHITELIST_SERVICE_REGEX}")
+          - set(log.attributes["log.allow_global"], false) where log.attributes["log.allow_global"] == nil
+
+  filter/drop_invalid_logs:
+    error_mode: ignore
+    logs:
+      log_record:
+        - 'resource.attributes["service.name"] == nil'
+
+  tail_sampling:
+    decision_wait: 10s
+    num_traces: 50000
+    expected_new_traces_per_sec: 1000
+    policies:
+      - name: keep-errors
+        type: status_code
+        status_code:
+          status_codes: [ERROR]
+      - name: keep-slow-traces
+        type: latency
+        latency:
+          threshold_ms: ${SLOW_TRACE_THRESHOLD_MS}
+      - name: keep-normal-low-rate
+        type: probabilistic
+        probabilistic:
+          sampling_percentage: ${TRACE_SAMPLING_PERCENT}
+
+  batch:
+    timeout: 5s
+    send_batch_size: 2048
+
+exporters:
+  otlp/local_signoz:
+    endpoint: ${LOCAL_SIGNOZ_OTLP_ENDPOINT}
+    tls:
+      insecure: true
+  otlp/global_gateway:
+    endpoint: ${GLOBAL_GATEWAY_OTLP_ENDPOINT}
+    tls:
+      insecure: true
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/normalize, tail_sampling, batch]
+      exporters: [otlp/local_signoz, otlp/global_gateway]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/normalize, batch]
+      exporters: [otlp/local_signoz, otlp/global_gateway]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/normalize, transform/log_governance, filter/drop_invalid_logs, batch]
+      exporters: [otlp/local_signoz, otlp/global_gateway]
