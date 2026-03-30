@@ -1,68 +1,72 @@
-# Multi-Region SigNoz + OpenTelemetry POC (Docker Compose)
+# 多区域 SigNoz + OpenTelemetry 概念验证（Docker Compose）
 
-This project is a 3-VM observability POC that validates strict layering and governance:
+该项目是一个基于 3 台虚拟机的可观测性 PoC（概念验证），用于验证严格的分层架构与治理规范：
 
-- Unified field conventions across regions
-- App traffic goes to node collector first
-- Per-region independent gateways and SigNoz stacks
-- Region gateway dual-write to local SigNoz and Global gateway
-- Global shows only aggregated metrics, sampled traces, and whitelisted logs
+* 跨区域统一字段规范
+* 应用流量必须先进入节点采集器（node collector）
+* 每个区域拥有独立的网关（gateway）和 SigNoz 栈
+* 区域网关同时写入本地 SigNoz 和全局网关（双写）
+* 全局仅展示聚合指标、采样链路以及白名单日志
 
-## Topology
+## 拓扑结构
 
-Required flow:
+必需的数据流：
 
 `App -> node collector -> region gateway -> local SigNoz`
 
 `region gateway -> global gateway -> global SigNoz`
 
-Direct `App -> gateway` and `App -> SigNoz` are forbidden by architecture and deployment practice.
+架构和部署规范严格禁止：
 
-For a detailed text topology, see `docs/topology.md`.
+`App -> gateway` 和 `App -> SigNoz`
 
-## Directory Layout
+详细文本拓扑说明见：`docs/topology.md`
 
-- `docs/`: architecture and deployment documentation
-- `builder/shared/`: shared env template and base collector templates
-- `builder/CN/`: CN region deployment units (`node-collector`, `region-gateway`, `signoz`)
-- `builder/OS/`: OS region deployment units (`node-collector`, `region-gateway`, `signoz`)
-- `builder/global/`: Global deployment units (`global-gateway`, `signoz`)
+## 目录结构
 
-## VM Roles
+* `docs/`：架构与部署文档
+* `builder/shared/`：共享环境模板和基础采集器模板
+* `builder/CN/`：CN 区域部署单元（`node-collector`、`region-gateway`、`signoz`）
+* `builder/OS/`：OS 区域部署单元（`node-collector`、`region-gateway`、`signoz`）
+* `builder/global/`：全局部署单元（`global-gateway`、`signoz`）
 
-- CN VM: runs `builder/CN/signoz`, `builder/CN/region-gateway`, `builder/CN/node-collector`
-- OS VM: runs `builder/OS/signoz`, `builder/OS/region-gateway`, `builder/OS/node-collector`
-- Global VM: runs `builder/global/signoz`, `builder/global/global-gateway`
+## 虚拟机角色
 
-## Startup Order
+* CN 虚拟机：运行 `builder/CN/signoz`、`builder/CN/region-gateway`、`builder/CN/node-collector`
+* OS 虚拟机：运行 `builder/OS/signoz`、`builder/OS/region-gateway`、`builder/OS/node-collector`
+* Global 虚拟机：运行 `builder/global/signoz`、`builder/global/global-gateway`
 
-Follow `docs/deployment-order.md` exactly:
+## 启动顺序
 
-1. Start all three SigNoz stacks (CN, OS, Global)
-2. Start CN/OS region gateways and global gateway
-3. Start CN/OS node collectors
-4. Point apps to CN/OS node collectors only
+必须严格按照 `docs/deployment-order.md`：
 
-## Verification Checklist
+1. 启动所有三个 SigNoz 栈（CN、OS、Global）
+2. 启动 CN/OS 区域网关和全局网关
+3. 启动 CN/OS 节点采集器
+4. 应用仅指向 CN/OS 的节点采集器
 
-1. SigNoz UIs reachable (`CN:3301`, `OS:3302`, `Global:3303` by default)
-2. CN/OS node collectors receive OTLP traffic from apps (`4317/4318`)
-3. CN/OS region gateways receive from node collectors (`5317/5318`)
-4. CN/OS local SigNoz show full troubleshooting data
-5. Global SigNoz shows only sampled traces + all metrics + whitelisted logs
-6. Sensitive log fields are redacted/removed before Global ingest
+## 验证清单
 
-## Common Troubleshooting
+1. SigNoz UI 可访问（默认：`CN:3301`、`OS:3302`、`Global:3303`）
+2. CN/OS 节点采集器能接收来自应用的 OTLP 流量（`4317/4318`）
+3. CN/OS 区域网关能接收来自节点采集器的数据（`5317/5318`）
+4. CN/OS 本地 SigNoz 展示完整的排障数据
+5. Global SigNoz 仅展示：采样链路 + 全量指标 + 白名单日志
+6. 敏感日志字段在进入 Global 前已脱敏或移除
 
-- Endpoint mismatch: verify `.env` values for `REGION_GATEWAY_OTLP_ENDPOINT`, `GLOBAL_GATEWAY_OTLP_ENDPOINT`, `LOCAL_SIGNOZ_OTLP_ENDPOINT`
-- Cross-VM networking: ensure firewall/security groups allow required ports between VMs
-- No data in Global: check `ingest.layer=region-gateway` and `log.allow_global=true` behavior in gateway configs
-- Port collisions: if services share a VM, keep the provided distinct host ports
-- Collector startup errors: check YAML syntax and env variable expansion in each `collector.yaml`
+## 常见问题排查
 
-## Field Conventions
+* 端点配置不一致：检查 `.env` 中的
+  `REGION_GATEWAY_OTLP_ENDPOINT`、`GLOBAL_GATEWAY_OTLP_ENDPOINT`、`LOCAL_SIGNOZ_OTLP_ENDPOINT`
+* 跨虚拟机网络：确保防火墙/安全组开放必要端口
+* Global 无数据：检查 gateway 配置中的
+  `ingest.layer=region-gateway` 和 `log.allow_global=true`
+* 端口冲突：若多个服务在同一 VM，需使用不同宿主机端口
+* Collector 启动失败：检查 `collector.yaml` 的 YAML 语法和环境变量展开
 
-Required normalized resource fields are documented in `docs/field-convention.md` and are enforced in gateway collector configs:
+## 字段规范
 
-- `service.name`, `service.namespace`, `service.version`
-- `deployment.environment`, `region`, `cluster`, `team`, `tenant`, `data.classification`
+必须使用标准化资源字段（详见 `docs/field-convention.md`），并在网关采集器配置中强制执行：
+
+* `service.name`、`service.namespace`、`service.version`
+* `deployment.environment`、`region`、`cluster`、`team`、`tenant`、`data.classification`
